@@ -181,6 +181,8 @@
           </div>
           <div class="header-actions">
             <button class="btn ghost" id="reset-mix" title="Reset all volumes, mutes, solos and keys">Reset mix</button>
+            <div id="export-format" class="segmented" role="radiogroup" aria-label="Export format"
+              title="Format for Export mix, All stems and each track's download. WAV is lossless, the best quality; MP3 is smaller, and higher kbps sounds closer to the WAV."></div>
             <button class="btn ghost" id="export-mix">
               <svg viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></svg> Export mix
             </button>
@@ -194,6 +196,26 @@
           <div id="tracks" class="tracks"></div>
           <div id="tracks-loading" class="tracks-loading hidden">
             <div class="spinner"></div><span id="loading-text">Loading stems…</span>
+          </div>
+        </div>
+
+        <div class="click-bar" id="click-bar">
+          <button class="btn ghost click-toggle" id="click-toggle" title="Click track on the song's beats (C)" aria-pressed="false">
+            <svg viewBox="0 0 24 24"><path d="M9 3h6l4 18H5z"/><path d="M12 15l5-9"/></svg> Click
+          </button>
+          <span class="click-bpm" id="click-bpm" title="Tempo detected from the drums, or from the whole song when it has none">Finding tempo…</span>
+          <div class="segmented click-tempo" id="click-tempo" role="radiogroup" aria-label="Click speed"
+            title="If the click feels twice as fast or slow as the song's pulse, switch here">
+            <button type="button" role="radio" data-tempo="0.5" aria-checked="false">½×</button>
+            <button type="button" role="radio" data-tempo="1" aria-checked="true">1×</button>
+            <button type="button" role="radio" data-tempo="2" aria-checked="false">2×</button>
+          </div>
+          <label class="click-option" title="Play a bar of clicks before the song starts when you press play">
+            <input type="checkbox" id="count-in"> Count-in
+          </label>
+          <div class="master click-volume" title="Click volume">
+            <svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
+            <input id="click-volume" class="range" type="range" min="0" max="100" value="80">
           </div>
         </div>
 

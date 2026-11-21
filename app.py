@@ -17,17 +17,19 @@ from typing import Callable
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from separator import DEFAULT_MODEL, MAX_SEMITONES, MODELS, device_name, separate, silence_outside, stems_key, transpose_stem
-from study import ANALYSIS_VERSION, DEFAULT_TUNING, TUNINGS, analyse, build_sheet, pitch_range
+from separator import DEFAULT_MODEL, MAX_SEMITONES, MODELS, device_name, encode_mp3, separate, silence_outside, stems_key, transpose_stem
+from study import ANALYSIS_VERSION, DEFAULT_TUNING, TUNINGS, analyse, build_sheet, pitch_range, song_beats
 from youtube import DEFAULT_QUALITY, QUALITIES, clean_error, download_audio, file_name, is_youtube_url
 
 ROOT = Path(__file__).parent
 LIBRARY = ROOT / "library"
 DOWNLOADS = ROOT / "downloads"
 STATIC = ROOT / "static"
+EXPORT_FORMATS = ("wav", 320, 256, 192, 128)  # lossless WAV, or MP3 bitrates in kbps
 AUDIO_EXTS = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wma", ".aiff", ".aif", ".mp4"}
 
 songs: dict[str, dict] = {}
@@ -173,7 +175,7 @@ def info():
     models = [{"id": k, "description": v} for k, v in MODELS.items()]
     return {
         "device": device_name(), "models": models, "default_model": DEFAULT_MODEL,
-        "qualities": QUALITIES, "default_quality": DEFAULT_QUALITY,
+        "qualities": QUALITIES, "default_quality": DEFAULT_QUALITY, "export_formats": EXPORT_FORMATS,
         "tunings": [{"id": k, "label": v[0]} for k, v in TUNINGS.items()], "default_tuning": DEFAULT_TUNING,
     }
 
@@ -278,6 +280,29 @@ def song_sheet(song_id: str, stem: str, tuning: str = DEFAULT_TUNING):
     return build_sheet(find_analysis(song, stem), stem, find_key(song), tuning)
 
 
+BEATS_VERSION = 1  # raise when the same audio would give different beats, so saved ones are redone
+
+
+@app.get("/api/songs/{song_id}/beats")
+def beats(song_id: str):
+    """The song's beats for the click track, from the drums when there are any, worked out once and kept."""
+    song = get_song(song_id)
+    if song["status"] != "ready":
+        raise HTTPException(409, "Song isn't separated yet")
+    stems = song_dir(song_id) / "stems"
+    path = stems / "beats.json"
+    if path.exists():
+        saved = json.loads(path.read_text())
+        if saved.get("version") == BEATS_VERSION:
+            return saved
+    names = ["drums"] if "drums" in song["stems"] else song["stems"]
+    result = {"version": BEATS_VERSION, **song_beats([stems / f"{name}.wav" for name in names])}
+    tmp = stems / f"{uuid.uuid4().hex}.json"
+    tmp.write_text(json.dumps(result))
+    tmp.replace(path)
+    return result
+
+
 @app.get("/api/songs/{song_id}/peaks")
 def peaks(song_id: str):
     get_song(song_id)
@@ -299,13 +324,59 @@ def key_suffix(semitones: int) -> str:
     return f" ({semitones:+d})" if semitones else ""
 
 
+def parse_format(text: str) -> int | None:
+    """Read an export format: None for WAV, or an MP3 bitrate in kbps."""
+    if text == "wav":
+        return None
+    if text.isdigit() and int(text) in EXPORT_FORMATS:
+        return int(text)
+    raise HTTPException(400, f"Bad format {text}")
+
+
+def as_mp3(wav: Path, kbps: int) -> Path:
+    """An MP3 of this WAV, kept in an mp3 folder next to it, encoded the first time it's asked for."""
+    dest = wav.parent / "mp3" / f"{wav.stem} {kbps}.mp3"
+    if not dest.exists():
+        encode_mp3(wav, dest, kbps)
+    return dest
+
+
 @app.get("/api/songs/{song_id}/stems/{stem}")
-def stem_file(song_id: str, stem: str, semitones: int = Query(0, ge=-MAX_SEMITONES, le=MAX_SEMITONES)):
+def stem_file(
+    song_id: str, stem: str,
+    semitones: int = Query(0, ge=-MAX_SEMITONES, le=MAX_SEMITONES), format: str = "wav",
+):
     song = get_song(song_id)
     if stem not in song["stems"]:
         raise HTTPException(404, "Stem not found")
+    kbps = parse_format(format)
     path = stem_path(song_id, stem, semitones)
-    return FileResponse(path, filename=f"{song['title']} - {stem}{key_suffix(semitones)}.wav")
+    name = f"{song['title']} - {stem}{key_suffix(semitones)}"
+    if kbps is None:
+        return FileResponse(path, filename=f"{name}.wav")
+    return FileResponse(as_mp3(path, kbps), filename=f"{name}.mp3")
+
+
+@app.post("/api/encode")
+async def encode(request: Request, format: str):
+    """Turn a WAV made in the browser (a mix, or a trimmed track) into an MP3."""
+    kbps = parse_format(format)
+    if kbps is None:
+        raise HTTPException(400, "Only MP3 needs encoding")
+    folder = ROOT / "tmp"
+    folder.mkdir(exist_ok=True)
+    src, dest = folder / f"{uuid.uuid4().hex}.wav", folder / f"{uuid.uuid4().hex}.mp3"
+    try:
+        with src.open("wb") as f:
+            async for chunk in request.stream():
+                f.write(chunk)
+        encode_mp3(src, dest, kbps)
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(400, "Couldn't encode that audio")
+    finally:
+        src.unlink(missing_ok=True)
+    return FileResponse(dest, media_type="audio/mpeg", background=BackgroundTask(dest.unlink, missing_ok=True))
 
 
 def parse_transpose(text: str, stems: list[str]) -> dict[str, int]:
@@ -350,27 +421,31 @@ def trimmed_stem(path: Path, start: float, end: float) -> Path:
 
 
 @app.get("/api/songs/{song_id}/zip")
-def stems_zip(song_id: str, transpose: str = "", trim: str = ""):
+def stems_zip(song_id: str, transpose: str = "", trim: str = "", format: str = "wav"):
     song = get_song(song_id)
     if not song["zip"]:
         raise HTTPException(404, "Stems not ready")
     filename = f"{song['title']} - stems.zip"
+    kbps = parse_format(format)
     shifts = parse_transpose(transpose, song["stems"])
     trims = parse_trim(trim, song["stems"], song["duration"])
-    if not shifts and not trims:
+    if not shifts and not trims and kbps is None:
         return FileResponse(song_dir(song_id) / "stems" / song["zip"], filename=filename)
     # Rendered first, so the zip is only created once every stem has succeeded.
     paths = {stem: stem_path(song_id, stem, shifts.get(stem, 0)) for stem in song["stems"]}
     paths |= {stem: trimmed_stem(paths[stem], *times) for stem, times in trims.items()}
+    if kbps:
+        paths = {stem: as_mp3(path, kbps) for stem, path in paths.items()}
     folder = song_dir(song_id) / "stems" / "transposed"
     folder.mkdir(exist_ok=True)
     names = [f"{s}{n:+d}" for s, n in shifts.items()] + [f"{s}={a:.2f}-{b:.2f}" for s, (a, b) in trims.items()]
+    names += [f"mp3={kbps}"] if kbps else []
     path = folder / f"stems {uuid.uuid5(uuid.NAMESPACE_OID, ' '.join(names)).hex}.zip"
     if not path.exists():
         tmp = folder / f"{uuid.uuid4().hex}.zip"
         with zipfile.ZipFile(tmp, "w") as zf:
-            for stem, stem_wav in paths.items():
-                zf.write(stem_wav, f"{stem}{key_suffix(shifts.get(stem, 0))}.wav")
+            for stem, audio in paths.items():
+                zf.write(audio, f"{stem}{key_suffix(shifts.get(stem, 0))}{audio.suffix}")
         tmp.replace(path)
     return FileResponse(path, filename=filename)
 

@@ -128,8 +128,17 @@ It opens http://127.0.0.1:7860 in your browser.
   (drag across bars to choose them) and zoom. **Save .gp** makes a file for Guitar Pro.
 - **Key**: the player shows the detected key and follows **Song key**. It's an estimate from the
   audio, and can name the relative major or minor of the true key.
+- **Click track**: the bar under the tracks has a click (press **C**) that follows the song's beats,
+  found from the drums (or the whole song when it has no drums), with the first beat of each bar
+  higher. It shows the tempo in BPM. If the click runs at double or half the song's pulse, switch
+  it to **2×** or **½×**. **Count-in** plays one bar of clicks before the song when you press play.
+  The click ignores mute and solo, so soloing a part keeps the beat, and **Export mix** includes it
+  when it's on. Beats are worked out once per song (a second or two) and kept in `stems/beats.json`.
 - **Export**: download any single stem, all stems as a zip, or **Export mix** to render your
-  current mute/solo/volume settings into one WAV (e.g. a karaoke or drumless track).
+  current mute/solo/volume settings into one file (e.g. a karaoke or drumless track). The format
+  picker in the player's header applies to all three: WAV is lossless, the best quality (about
+  10 MB per minute); MP3 at 320, 256, 192 or 128 kbps is smaller, and higher kbps sounds closer to
+  the WAV. Your choice is remembered in this browser, and encoded MP3s are cached next to the stems.
 - **YouTube Audio**: paste a link and pick MP3 at 192, 256 or 320 kbps, or WAV for the highest quality
   (lossless copy of YouTube's audio, about 10 MB per minute). Files are kept in `downloads/`, ready to
   save or send to **Separate**. A playlist link downloads its first video; live streams aren't

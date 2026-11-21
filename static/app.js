@@ -31,9 +31,21 @@ const TRIM_MIN = 0.05; // seconds a trimmed track keeps at least
 const TRIM_STEP = 0.01;
 const TRIM_KEY_STEP = 0.1;
 const TRIM_FADE = 0.005; // seconds, so a cut doesn't click
+const CLICK_KEY = "abraham.click"; // { on, volume, countIn }, for every song
+const clickTempoKey = (id) => `abraham.clickTempo.${id}`; // ½×, 1× or 2×, per song
+const COUNT_IN_CLICKS = 4;
 const fmtKey = (n) => (n > 0 ? `+${n}` : String(n));
-const stemUrl = (id, name, semitones) =>
-  `/api/songs/${id}/stems/${encodeURIComponent(name)}${semitones ? `?semitones=${semitones}` : ""}`;
+const FORMAT_KEY = "abraham.exportFormat";
+let exportFormat = "wav"; // "wav", or an MP3 bitrate in kbps
+const formatLabel = (f) => (f === "wav" ? "WAV" : `MP3 ${f}`);
+const formatExt = () => (exportFormat === "wav" ? "wav" : "mp3");
+// Without a format the stem comes as WAV, which is what the player loads.
+const stemUrl = (id, name, semitones, format) => {
+  const query = new URLSearchParams();
+  if (semitones) query.set("semitones", semitones);
+  if (format && format !== "wav") query.set("format", format);
+  return `/api/songs/${id}/stems/${encodeURIComponent(name)}${query.size ? `?${query}` : ""}`;
+};
 const NOTE_NAMES = {
   major: ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"],
   minor: ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B"],
@@ -300,6 +312,45 @@ class Mixer {
     this.startedAt = 0;
     this.loop = false;
     this.duration = 0;
+    // The click plays beside the stems, outside mute and solo, so soloing a part keeps the beat.
+    this.click = { gain: this.ctx.createGain(), buffer: null, times: [], source: null, on: false, volume: 0.8 };
+    this.click.gain.connect(this.master);
+    this.countIn = false;
+    this.countInSources = [];
+  }
+
+  // `times` are click times in seconds, `accents` which of them start a bar.
+  setClick(times, accents) {
+    const wasPlaying = this.playing;
+    this.pause();
+    const rate = this.ctx.sampleRate;
+    const length = Math.max(Math.round(this.duration * rate), ...this.tracks.map((t) => t.buffer.length));
+    const buffer = this.ctx.createBuffer(1, length, rate);
+    const data = buffer.getChannelData(0);
+    times.forEach((time, i) => {
+      const blip = clickBlip(rate, accents[i]);
+      const at = Math.round(time * rate);
+      for (let j = 0; j < blip.length && at + j < length; j++) if (at + j >= 0) data[at + j] += blip[j];
+    });
+    this.click.buffer = buffer;
+    this.click.times = times;
+    if (wasPlaying) this.play();
+  }
+
+  setClickOn(on) {
+    this.click.on = on;
+    this.applyGains();
+  }
+
+  // The gap between clicks around `time`, and how long after `time` the next click comes, so a count-in
+  // runs straight on into the song's own beat.
+  clickAt(time) {
+    const times = this.click.times;
+    if (times.length < 2) return { period: 0, lead: 0 };
+    let i = times.findIndex((t) => t >= time);
+    if (i < 0) i = times.length - 1;
+    const period = times[Math.max(i, 1)] - times[Math.max(i, 1) - 1];
+    return { period, lead: Math.max(times[i] - time, 0) % period };
   }
 
   addTrack(name, buffer) {
@@ -319,16 +370,32 @@ class Mixer {
     return Math.min(t, this.duration);
   }
 
-  play() {
+  // `countIn` is only asked for when the player presses play, not when a seek or a change restarts playback.
+  play({ countIn = false } = {}) {
     if (this.playing || !this.tracks.length) return;
     if (this.offset >= this.duration - 0.01) this.offset = 0;
     this.ctx.resume();
-    const when = this.ctx.currentTime + 0.03;
-    for (const t of this.tracks) {
+    let when = this.ctx.currentTime + 0.03;
+    const { period, lead } = countIn && this.countIn && this.click.on ? this.clickAt(this.offset) : { period: 0 };
+    if (period) {
+      for (let i = 0; i < COUNT_IN_CLICKS; i++) {
+        const src = this.ctx.createBufferSource();
+        const blip = clickBlip(this.ctx.sampleRate, i === 0);
+        src.buffer = this.ctx.createBuffer(1, blip.length, this.ctx.sampleRate);
+        src.buffer.getChannelData(0).set(blip);
+        src.connect(this.click.gain);
+        src.start(when + i * period);
+        this.countInSources.push(src);
+      }
+      when += COUNT_IN_CLICKS * period - lead; // the song's next beat lands where a fifth click would
+    }
+    const sources = this.tracks.map((t) => [t, t.trimmed || t.buffer, t.gain]);
+    if (this.click.buffer) sources.push([this.click, this.click.buffer, this.click.gain]);
+    for (const [t, buffer, gain] of sources) {
       const src = this.ctx.createBufferSource();
-      src.buffer = t.trimmed || t.buffer;
+      src.buffer = buffer;
       src.loop = this.loop;
-      src.connect(t.gain);
+      src.connect(gain);
       src.start(when, this.offset);
       t.source = src;
     }
@@ -337,12 +404,17 @@ class Mixer {
   }
 
   stopSources() {
-    for (const t of this.tracks) {
+    for (const t of [...this.tracks, this.click]) {
       if (!t.source) continue;
       try { t.source.stop(); } catch {}
       t.source.disconnect();
       t.source = null;
     }
+    for (const src of this.countInSources) {
+      try { src.stop(); } catch {}
+      src.disconnect();
+    }
+    this.countInSources = [];
   }
 
   pause() {
@@ -375,6 +447,7 @@ class Mixer {
     for (const t of this.tracks) {
       t.gain.gain.setTargetAtTime(this.audible(t) ? t.volume : 0, this.ctx.currentTime, 0.015);
     }
+    this.click.gain.gain.setTargetAtTime(this.click.on ? this.click.volume : 0, this.ctx.currentTime, 0.015);
   }
 
   // Swap several tracks' audio at once, so they stay in sync through the change.
@@ -418,23 +491,39 @@ class Mixer {
   async renderMix() {
     const len = Math.max(...this.tracks.map((t) => t.buffer.length));
     const off = new OfflineAudioContext(2, len, this.tracks[0].buffer.sampleRate);
-    for (const t of this.tracks) {
-      const g = this.audible(t) ? t.volume * this.master.gain.value : 0;
+    const parts = this.tracks.map((t) => [this.audible(t) ? t.volume : 0, t.trimmed || t.buffer]);
+    if (this.click.on && this.click.buffer) parts.push([this.click.volume, this.click.buffer]);
+    for (const [volume, buffer] of parts) {
+      const g = volume * this.master.gain.value;
       if (g === 0) continue;
       const src = off.createBufferSource();
-      src.buffer = t.trimmed || t.buffer;
+      src.buffer = buffer;
       const gain = off.createGain();
       gain.gain.value = g;
       src.connect(gain).connect(off.destination);
       src.start();
     }
-    return encodeWav(await off.startRendering());
+    return off.startRendering();
   }
 
   destroy() {
     this.stopSources();
     this.ctx.close();
   }
+}
+
+// A short, bright tick: higher and louder on the first beat of a bar. Cached, as every click reuses it.
+const blips = {};
+function clickBlip(rate, accent) {
+  const key = `${rate}:${accent}`;
+  if (blips[key]) return blips[key];
+  const n = Math.round(rate * 0.04), freq = accent ? 1760 : 1175, level = accent ? 0.9 : 0.55;
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    out[i] = level * Math.sin(2 * Math.PI * freq * t) * Math.exp(-t / 0.008) * Math.min(1, i / (rate * 0.0005));
+  }
+  return (blips[key] = out);
 }
 
 function encodeWav(buffer) {
@@ -455,6 +544,21 @@ function encodeWav(buffer) {
     }
   }
   return new Blob([out], { type: "audio/wav" });
+}
+
+// Saves audio made in the browser in the chosen export format; the server encodes MP3.
+async function saveAudio(buffer, name) {
+  let blob = encodeWav(buffer);
+  if (exportFormat !== "wav") {
+    const res = await fetch(`/api/encode?format=${exportFormat}`, { method: "POST", body: blob });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "Couldn't encode the MP3");
+    blob = await res.blob();
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${name}.${formatExt()}`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
 /* =========================== Player =========================== */
@@ -531,7 +635,7 @@ function trackRowHtml(name, i) {
         <div class="track-name">${esc(m.label)}</div>
         <button class="ms mute" title="Mute">M</button>
         <button class="ms solo" title="Solo">S</button>
-        <a class="icon-btn track-dl" title="Download ${esc(m.label)}" href="${stemUrl(current.song.id, name, 0)}" download>
+        <a class="icon-btn track-dl" title="Download ${esc(m.label)}" href="${stemUrl(current.song.id, name, 0, exportFormat)}" download>
           ${icon('<path d="M12 4v12M7 11l5 5 5-5M5 20h14"/>')}
         </a>
       </div>
@@ -569,7 +673,8 @@ function refreshTrackStates() {
     row.el.querySelector(".key .key-val").textContent = fmtKey(t.semitones ?? 0);
     row.el.querySelector(".key-down").disabled = t.semitones <= -MAX_SEMITONES;
     row.el.querySelector(".key-up").disabled = t.semitones >= MAX_SEMITONES;
-    row.el.querySelector(".track-dl").href = stemUrl(current.song.id, t.name, t.semitones ?? 0);
+    row.el.querySelector(".track-dl").href = stemUrl(current.song.id, t.name, t.semitones ?? 0, exportFormat);
+    row.el.querySelector(".track-dl").title = `Download ${stemMeta(t.name).label} (${formatLabel(exportFormat)})`;
     drawWave(row);
   }
   mixer.applyGains();
@@ -581,8 +686,110 @@ function refreshTrackStates() {
   const query = new URLSearchParams();
   if (shifted.length) query.set("transpose", shifted.join(","));
   if (trims.length) query.set("trim", trims.join(","));
+  if (exportFormat !== "wav") query.set("format", exportFormat);
   $("#download-zip").href = `/api/songs/${current.song.id}/zip${query.size ? `?${query}` : ""}`;
 }
+
+/* ---------- Click track ---------- */
+
+function clickSettings() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(CLICK_KEY)) || {}; } catch {}
+  return { on: false, volume: 0.8, countIn: true, ...saved };
+}
+
+function saveClickSettings() {
+  const settings = { on: mixer.click.on, volume: mixer.click.volume, countIn: mixer.countIn };
+  try { localStorage.setItem(CLICK_KEY, JSON.stringify(settings)); } catch {}
+}
+
+// The click's times at this speed, from the tracked beats. Accents fall on the first beat of each bar.
+function clickGrid({ beats, downbeat }, speed) {
+  const times = [], accents = [];
+  const isBar = (i) => (((i - downbeat) % 4) + 4) % 4 === 0;
+  beats.forEach((time, i) => {
+    if (speed === 0.5 && (((i - downbeat) % 2) + 2) % 2) return;
+    times.push(time);
+    accents.push(isBar(i));
+    if (speed === 2 && i + 1 < beats.length) {
+      times.push((time + beats[i + 1]) / 2);
+      accents.push(false);
+    }
+  });
+  return { times, accents };
+}
+
+function applyClickTempo() {
+  const beats = current?.beats;
+  if (!beats?.beats.length) return;
+  const { times, accents } = clickGrid(beats, current.clickSpeed);
+  mixer.setClick(times, accents);
+  $("#click-bpm").textContent = `${Math.round(beats.bpm * current.clickSpeed)} BPM`;
+  document.querySelectorAll("#click-tempo [data-tempo]").forEach((b) => b.setAttribute("aria-checked", Number(b.dataset.tempo) === current.clickSpeed));
+}
+
+function renderClick() {
+  const on = !!mixer?.click.on;
+  $("#click-bar").classList.toggle("on", on);
+  $("#click-toggle").setAttribute("aria-pressed", on);
+  $("#count-in").checked = !!mixer?.countIn;
+  const vol = $("#click-volume");
+  vol.value = Math.round((mixer?.click.volume ?? 0.8) * 100);
+  setFill(vol);
+}
+
+async function loadClick(id, token) {
+  const settings = clickSettings();
+  Object.assign(mixer.click, { on: settings.on, volume: settings.volume });
+  mixer.countIn = settings.countIn;
+  let speed = 1;
+  try { speed = Number(localStorage.getItem(clickTempoKey(id))) || 1; } catch {}
+  current.clickSpeed = [0.5, 1, 2].includes(speed) ? speed : 1;
+  $("#click-bar").classList.add("unavailable");
+  $("#click-bpm").textContent = "Finding tempo…";
+  renderClick();
+  try {
+    const beats = await api(`/api/songs/${id}/beats`);
+    if (token !== loadToken) return;
+    current.beats = beats;
+    if (!beats.beats.length) {
+      $("#click-bpm").textContent = "No steady beat found";
+      return;
+    }
+    $("#click-bar").classList.remove("unavailable");
+    if (mixer.tracks.length) applyClickTempo(); // otherwise once the stems have loaded
+    mixer.applyGains();
+  } catch (e) {
+    if (token === loadToken) $("#click-bpm").textContent = "Tempo unavailable";
+    console.error(e);
+  }
+}
+
+$("#click-toggle").onclick = () => {
+  if (!mixer || !current?.beats?.beats.length) return;
+  mixer.setClickOn(!mixer.click.on);
+  saveClickSettings();
+  renderClick();
+};
+$("#click-volume").oninput = (e) => {
+  if (!mixer) return;
+  mixer.click.volume = e.target.value / 100;
+  mixer.applyGains();
+  saveClickSettings();
+  renderClick();
+};
+$("#count-in").onchange = (e) => {
+  if (!mixer) return;
+  mixer.countIn = e.target.checked;
+  saveClickSettings();
+};
+$("#click-tempo").addEventListener("click", (e) => {
+  const speed = Number(e.target.closest("[data-tempo]")?.dataset.tempo);
+  if (!speed || !mixer || !current?.beats?.beats.length) return;
+  current.clickSpeed = speed;
+  try { localStorage.setItem(clickTempoKey(current.song.id), speed); } catch {}
+  applyClickTempo();
+});
 
 /* ---------- Trim ---------- */
 
@@ -667,14 +874,14 @@ function bindTrim(row) {
     };
   }
 
-  row.el.querySelector(".track-dl").onclick = (e) => {
+  row.el.querySelector(".track-dl").onclick = async (e) => {
     if (!t.trimmed) return;
     e.preventDefault();
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(encodeWav(t.trimmed));
-    a.download = `${current.song.title} - ${t.name} trimmed.wav`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    try {
+      await saveAudio(t.trimmed, `${current.song.title} - ${t.name} trimmed`);
+    } catch (err) {
+      toast(`Download failed: ${err.message}`, true);
+    }
   };
   placeTrim(row, t.trim?.start ?? 0, trimEnd(t));
 }
@@ -781,6 +988,7 @@ async function openPlayer(id) {
     return { el, track: placeholders[i], peaks: peaks[name] || [], canvas: el.querySelector("canvas"), playhead: el.querySelector(".playhead") };
   });
   current.rows.forEach(drawWave);
+  loadClick(id, token);
 
   let loaded = 0;
   $("#loading-text").textContent = `Loading stems 0/${names.length}…`;
@@ -802,6 +1010,7 @@ async function openPlayer(id) {
     return;
   }
   $("#tracks-loading").classList.add("hidden");
+  if (current.beats?.beats.length) applyClickTempo();
   loadTrims();
   bindTrackControls();
   refreshTrackStates();
@@ -860,7 +1069,7 @@ function closePlayer() {
 }
 
 // Transport
-const togglePlay = () => { if (!mixer?.tracks.length) return; mixer.playing ? mixer.pause() : mixer.play(); updateTransport(); };
+const togglePlay = () => { if (!mixer?.tracks.length) return; mixer.playing ? mixer.pause() : mixer.play({ countIn: true }); updateTransport(); };
 $("#play").onclick = togglePlay;
 $("#key-down").onclick = () => { if (mixer?.tracks.length) shiftTracks(mixer.tracks, -1); };
 $("#key-up").onclick = () => { if (mixer?.tracks.length) shiftTracks(mixer.tracks, 1); };
@@ -909,13 +1118,10 @@ $("#export-mix").onclick = async () => {
   btn.disabled = true;
   toast("Rendering your mix…");
   try {
-    const blob = await mixer.renderMix();
+    const buffer = await mixer.renderMix();
     const active = mixer.tracks.filter((t) => mixer.audible(t) && t.volume > 0).map((t) => t.name);
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${current.song.title} - ${active.length === mixer.tracks.length ? "mix" : active.join("+")}.wav`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    const name = active.length === mixer.tracks.length ? "mix" : active.join("+");
+    await saveAudio(buffer, `${current.song.title} - ${name}${mixer.click.on && mixer.click.volume > 0 ? " + click" : ""}`);
   } catch (e) {
     toast(`Export failed: ${e.message}`, true);
   } finally {
@@ -930,6 +1136,22 @@ document.addEventListener("keydown", (e) => {
   else if (e.code === "ArrowRight") mixer.seek(mixer.time + 5);
   else if (e.code === "Home") mixer.seek(0);
   else if (e.code === "KeyL") $("#loop").click();
+  else if (e.code === "KeyC") $("#click-toggle").click();
+});
+
+function renderExportFormat() {
+  $("#export-format").innerHTML = info.export_formats
+    .map((f, i) => `<button type="button" role="radio" aria-checked="${f === exportFormat}" data-index="${i}">${formatLabel(f)}</button>`)
+    .join("");
+}
+
+$("#export-format").addEventListener("click", (e) => {
+  const index = e.target.closest("[data-index]")?.dataset.index;
+  if (index === undefined) return;
+  exportFormat = info.export_formats[index];
+  try { localStorage.setItem(FORMAT_KEY, JSON.stringify(exportFormat)); } catch {}
+  renderExportFormat();
+  if (mixer && current?.rows?.length) refreshTrackStates();
 });
 
 /* =========================== YouTube =========================== */
@@ -1264,6 +1486,11 @@ async function init() {
   info = await api("/api/info");
   selectedModel = info.default_model;
   selectedQuality = info.default_quality;
+  try {
+    const saved = JSON.parse(localStorage.getItem(FORMAT_KEY));
+    if (info.export_formats.includes(saved)) exportFormat = saved;
+  } catch {}
+  renderExportFormat();
   renderModelOptions();
   renderQuality();
   studyTuning = info.default_tuning;

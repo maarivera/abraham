@@ -30,6 +30,7 @@ RINGING = 0.3  # a pitch this active just before an onset was already sounding
 MIN_BPM, MAX_BPM = 55, 200
 KICK_BAND = (0, 150)  # Hz
 SNARE_BAND = (200, 3000)
+CLICK_SMOOTHING = 8  # beats either side that each click is lined up with
 BACKBEAT_RATIO = 1.5  # how much more a true beat length's multiple must repeat than its neighbours
 
 SLOTS_PER_BEAT = 4
@@ -118,10 +119,39 @@ def onset_strength(audio: np.ndarray, band: tuple[float, float] = (0, RATE / 2))
 
 def find_beats(audio: np.ndarray, notes: list[list]) -> np.ndarray:
     """Beat times in seconds, first beat of a bar first. Follows drift in the tempo."""
+    beats, downbeat = beat_grid(audio, notes)
+    return beats[downbeat:]
+
+
+def song_beats(paths: list[Path]) -> dict:
+    """Every beat of the song, for a click track: {"beats" in seconds, "downbeat": index of a bar's first beat, "bpm"}."""
+    audio = sum(load_mono(path) for path in paths)
+    beats, downbeat = beat_grid(audio, [])
+    beats = steady(beats)
+    bpm = round(60 / float(np.median(np.diff(beats)))) if len(beats) > 1 else 0
+    return {"beats": [round(float(b), 3) for b in beats], "downbeat": downbeat % BEATS_PER_BAR, "bpm": bpm}
+
+
+def steady(beats: np.ndarray, reach: int = CLICK_SMOOTHING) -> np.ndarray:
+    """Even out the tracker's beat-to-beat wobble, which a click makes easy to hear, while still following the
+    song's drift: each beat moves onto the straight line that best fits the beats around it."""
+    if len(beats) < 2 * reach + 1:
+        return beats
+    index = np.arange(len(beats))
+    out = beats.astype(float).copy()
+    for i in index:
+        a, b = max(0, i - reach), min(len(beats), i + reach + 1)
+        slope, start = np.polyfit(index[a:b], beats[a:b], 1)
+        out[i] = slope * i + start
+    return out
+
+
+def beat_grid(audio: np.ndarray, notes: list[list]) -> tuple[np.ndarray, int]:
+    """Every beat in seconds, and the index of the first one that starts a bar."""
     fps = RATE / HOP
     envelope = onset_strength(audio)
     if len(envelope) < 2 * fps:
-        return np.array([])
+        return np.array([]), 0
     # The tempo: the strongest repeat in the onsets, leaning towards 120 BPM.
     lags = np.arange(int(fps * 60 / MAX_BPM), int(fps * 60 / MIN_BPM))
     centred = envelope - envelope.mean()
@@ -146,7 +176,7 @@ def find_beats(audio: np.ndarray, notes: list[list]) -> np.ndarray:
     low = onset_strength(audio, KICK_BAND)
     kicks = np.array([low[beats[n::BEATS_PER_BAR].clip(max=len(low) - 1)].mean() for n in range(BEATS_PER_BAR)])
     changes = chord_changes(beats * HOP / RATE, notes)
-    return beats[int(np.argmax(kicks / (kicks.sum() or 1) + changes)):] * HOP / RATE
+    return beats * HOP / RATE, int(np.argmax(kicks / (kicks.sum() or 1) + changes))
 
 
 def fix_octave(beats: np.ndarray, snare: np.ndarray) -> np.ndarray:

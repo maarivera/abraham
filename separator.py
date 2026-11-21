@@ -341,6 +341,17 @@ def silence_outside(src: Path, dest: Path, start: float, end: float) -> None:
     tmp.replace(dest)
 
 
+def encode_mp3(src: Path, dest: Path, kbps: int) -> None:
+    """Write the WAV `src` to `dest` as an MP3 at this bitrate."""
+    dest.parent.mkdir(exist_ok=True)
+    tmp = dest.with_name(f"{uuid.uuid4().hex}.mp3")  # two requests can encode the same file at once
+    subprocess.run(
+        [FFMPEG, "-nostdin", "-v", "error", "-y", "-i", str(src), "-codec:a", "libmp3lame", "-b:a", f"{kbps}k", str(tmp)],
+        check=True,
+    )
+    tmp.replace(dest)
+
+
 def transpose_stem(src: Path, dest: Path, semitones: int) -> None:
     """Write the WAV `src` to `dest` shifted by `semitones`, keeping its tempo and length."""
     audio, samplerate = sf.read(src, dtype="float32", always_2d=True)

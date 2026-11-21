@@ -90,6 +90,8 @@ nav { display: flex; flex-direction: column; gap: 4px; }
 .page-header { display: flex; align-items: center; justify-content: space-between; padding: 28px 36px 20px; gap: 16px; }
 .page-header h1 { font-size: 26px; }
 .header-actions { display: flex; align-items: center; gap: 10px; }
+#export-format { height: 34px; }
+#export-format button { padding: 0 10px; font-size: 12.5px; }
 .search { display: flex; align-items: center; gap: 8px; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--pill); padding: 0 14px; height: 38px; color: var(--muted); }
 .search input { background: none; border: none; outline: none; color: var(--text); font: inherit; width: 200px; }
 
@@ -182,6 +184,16 @@ nav { display: flex; flex-direction: column; gap: 4px; }
 .transport-right { display: flex; align-items: center; justify-content: flex-end; gap: 18px; }
 .transport-left { display: flex; justify-content: flex-start; align-items: center; gap: 18px; }
 .seek { width: 100%; }
+.click-bar { display: flex; align-items: center; gap: 14px; padding: 8px 28px; background: var(--panel); border-top: 1px solid var(--border); font-size: 13px; }
+.click-bar .btn { height: 32px; }
+.click-toggle[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.click-bpm { min-width: 96px; color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.click-bar.on .click-bpm { color: var(--text); }
+.click-tempo { height: 30px; }
+.click-tempo button { padding: 0 10px; font-size: 12.5px; }
+.click-option { display: flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
+.click-volume .range { width: 90px; }
+.click-bar.unavailable > :not(.click-bpm) { opacity: .4; pointer-events: none; }
 .time { font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; }
 .master { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .master .range { width: 110px; }
