@@ -2,7 +2,8 @@
 rem Abraham installer for Windows 10/11 (macOS/Linux: use setup.sh).
 rem
 rem Installs everything into this folder: uv (package manager, if missing), a private
-rem Python 3.12, PyTorch, Demucs, Pedalboard, yt-dlp, ffmpeg and the web server. No admin rights needed.
+rem Python 3.12, PyTorch, Demucs, Pedalboard, ONNX Runtime, yt-dlp, ffmpeg and the web server.
+rem No admin rights needed.
 rem
 rem   setup.bat               auto-detect hardware (NVIDIA GPU -> CUDA, otherwise CPU)
 rem   setup.bat --cpu         force the CPU-only build (smaller download)
@@ -65,7 +66,7 @@ if errorlevel 1 goto fail
 
 echo.
 echo ==^> Checking the installation
-".venv\Scripts\python.exe" -c "import torch, demucs, soundfile, fastapi, uvicorn, yt_dlp, pedalboard; from separator import FFMPEG, device_name; print('  PyTorch', torch.__version__); print('  Separation device:', device_name()); print('  ffmpeg:', FFMPEG)"
+".venv\Scripts\python.exe" -c "import torch, torchaudio, demucs, soundfile, fastapi, uvicorn, python_multipart, yt_dlp, pedalboard, onnxruntime; from separator import FFMPEG, device_name; from study import MODEL; onnxruntime.InferenceSession(MODEL, providers=['CPUExecutionProvider']); print('  PyTorch', torch.__version__); print('  Separation device:', device_name()); print('  ffmpeg:', FFMPEG); print('  Transcription model:', MODEL.name)"
 if errorlevel 1 goto fail
 
 if "%DOWNLOAD_MODEL%"=="0" goto done

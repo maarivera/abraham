@@ -75,14 +75,15 @@ downloaded a ZIP, move `library/` from your old folder into the new one.
 
 Everything goes inside the Abraham folder, plus `uv`, a small package manager, in your user folder:
 Python 3.12, PyTorch, Demucs, Pedalboard, ONNX Runtime, yt-dlp, ffmpeg, the web server and the
-default separation model.
+default separation model. Setup then checks that the libraries and the transcription model load,
+and stops with an error if anything is broken.
 
 The installer picks the right build for your hardware:
 
 | Hardware | Runs on | Speed (4-min song) | Download |
 |---|---|---|---|
 | NVIDIA GPU (Windows/Linux) | CUDA | ~1 min | ~3 GB |
-| Apple Silicon Mac (M1–M4) | Metal GPU | a few min | ~400 MB |
+| Apple Silicon Mac (M1 or newer) | Metal GPU | a few min | ~400 MB |
 | Intel Mac / no NVIDIA GPU | CPU | ~3–10 min | ~400 MB |
 
 Setup options (for example `bash setup.sh --cpu`): `--cpu` forces the smaller CPU build, `--cuda` forces the NVIDIA build, `--no-models` skips
@@ -103,7 +104,7 @@ On macOS, if Finder blocks a downloaded script, run it from Terminal: `bash setu
 
 It opens http://127.0.0.1:7860 in your browser.
 
-- **Library**: upload songs (button or drag & drop anywhere), pick a separation type, and watch
+- **My Songs**: upload songs (button or drag & drop anywhere), pick a separation type, and watch
   live progress. Songs are processed one at a time on the GPU and kept in `library/` across restarts.
 - **Player**: all stems play in sync, each with mute (M), solo (S, shift-click to solo several),
   volume and a waveform you can click to seek. Keys: Space play/pause, ←/→ ±5s, Home, L loop.
@@ -142,15 +143,20 @@ If YouTube downloads start failing, YouTube has probably changed something. Upda
 ## Command line
 
 ```bash
-.venv/bin/python separator.py song.mp3   # Windows: .venv\\Scripts\\python separator.py ... other_song.flac -m htdemucs_6s -f mp3
+.venv/bin/python separator.py song.mp3
+.venv/bin/python separator.py song.mp3 other_song.flac -m htdemucs_6s -f mp3
 ```
+
+On Windows, use `.venv\Scripts\python` in place of `.venv/bin/python`. Options: `-m` picks a model from
+the table below, `-f` saves `wav` or `mp3`, `--shifts` trades speed for slightly better quality, and
+`-o` picks the output folder.
 
 ## Models
 
 | Model         | Stems                                          | Notes                  |
 |---------------|------------------------------------------------|------------------------|
 | `htdemucs_6s` | vocals, drums, bass, guitar, piano, other      | default                |
-| `htdemucs_ft` | vocals, drums, bass, other                     | cleanest drums, bass and other, ~3x slower; no separate guitar or piano |
+| `htdemucs_ft` | vocals, drums, bass, other                     | cleanest drums, bass and other, ~4x slower; no separate guitar or piano |
 | `htdemucs`    | vocals, drums, bass, other                     | fastest                |
 | `htdemucs_6s_guitars` | as `htdemucs_6s`, with Vocal 1–2 and Guitar 1–4 | splits vocals and guitars by stereo position |
 
@@ -162,7 +168,7 @@ Vocal 1 is whatever sits in the centre of the mix, usually the lead. Vocal 2 is 
 such as panned harmonies and stereo reverb. This isn't a true lead and backing split: harmonies
 mixed in the centre stay in Vocal 1, and vocals with almost nothing to the sides stay in one track.
 
-Model weights download automatically on first use (~80–300 MB, cached in `~/.cache/torch`).
+Model weights download automatically on first use (~55–340 MB, cached in `~/.cache/torch`).
 The command line writes to `output/<model>/<song>/`; the app keeps its songs in `library/`.
 
 ## Project files

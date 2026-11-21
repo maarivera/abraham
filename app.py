@@ -4,6 +4,7 @@ import json
 import os
 import queue
 import shutil
+import socket
 import threading
 import time
 import traceback
@@ -463,8 +464,17 @@ if __name__ == "__main__":
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=download_worker, daemon=True).start()
     port = int(os.environ.get("PORT", 7860))
-    url = f"http://127.0.0.1:{port}"
+    # Under WSL, Windows can't always reach 127.0.0.1 inside WSL: listen on every address
+    # and point the browser at WSL's own address instead.
+    proc_version = Path("/proc/version")
+    wsl = proc_version.exists() and "microsoft" in proc_version.read_text().lower()
+    host = "127.0.0.1"
+    if wsl:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))  # no packet is sent; this just picks the outgoing address
+            host = s.getsockname()[0]
+    url = f"http://{host}:{port}"
     print(f"Abraham running at {url}  (Ctrl+C to stop)")
     if os.environ.get("NO_BROWSER") != "1":
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    uvicorn.run(app, host="0.0.0.0" if wsl else "127.0.0.1", port=port, log_level="warning")

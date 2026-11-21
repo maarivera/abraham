@@ -2,7 +2,8 @@
 # Abraham installer for macOS and Linux (Windows: use setup.bat).
 #
 # Installs everything into this folder: uv (package manager, if missing), a private
-# Python 3.12, PyTorch, Demucs, Pedalboard, yt-dlp, ffmpeg and the web server. Nothing needs sudo.
+# Python 3.12, PyTorch, Demucs, Pedalboard, ONNX Runtime, yt-dlp, ffmpeg and the web server.
+# Nothing needs sudo.
 #
 #   ./setup.sh               auto-detect hardware (NVIDIA GPU -> CUDA, Mac -> Metal/CPU)
 #   ./setup.sh --cpu         force the CPU-only build (smaller download)
@@ -106,11 +107,14 @@ PY=.venv/bin/python
 
 step "Checking the installation"
 "$PY" - <<'EOF'
-import torch, demucs, soundfile, fastapi, uvicorn, yt_dlp, pedalboard
+import torch, torchaudio, demucs, soundfile, fastapi, uvicorn, python_multipart, yt_dlp, pedalboard, onnxruntime
 from separator import FFMPEG, device_name
+from study import MODEL
+onnxruntime.InferenceSession(MODEL, providers=["CPUExecutionProvider"])
 print(f"  PyTorch {torch.__version__}")
 print(f"  Separation device: {device_name()}")
 print(f"  ffmpeg: {FFMPEG}")
+print(f"  Transcription model: {MODEL.name}")
 EOF
 
 if [ "$DOWNLOAD_MODEL" = 1 ]; then
