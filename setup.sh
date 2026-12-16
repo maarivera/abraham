@@ -123,5 +123,6 @@ if [ "$DOWNLOAD_MODEL" = 1 ]; then
 fi
 
 chmod +x run.sh 2>/dev/null || true
+[ "${ABRAHAM_FROM_WINDOWS:-}" = 1 ] && exit 0  # setup_abraham.exe says how to start it
 printf '\n%s%sAll set!%s Start the app with:\n\n    ./run.sh\n\n' "$green" "$bold" "$reset"
 echo "It opens http://127.0.0.1:7860 in your browser."

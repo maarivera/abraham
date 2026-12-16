@@ -16,7 +16,30 @@ Works on **Windows 10/11, macOS (Apple Silicon and Intel) and Linux**. You need 
 connection and about 8 GB of free disk space for an NVIDIA install, or 3 GB otherwise. You don't
 need admin rights, or Python installed beforehand.
 
-### Windows
+### Windows with WSL (setup_abraham.exe)
+
+This runs Abraham inside WSL (Windows Subsystem for Linux), and sets up WSL for you if you
+don't have it. Use it on Windows 10 version 2004 or newer, or Windows 11. You need about 10 GB free.
+
+1. Download [`setup_abraham.exe`](https://github.com/maarivera/abraham/raw/main/setup_abraham.exe) and double-click it.
+   If Windows SmartScreen appears, click **More info**, then **Run anyway**.
+2. If you don't have WSL yet, it installs WSL and Ubuntu. Click **Yes** when Windows asks for
+   permission. Ubuntu then asks you to create a Linux username and password: pick any, and
+   remember the password. When you see a prompt ending in `$`, type `exit` and press Enter.
+   If Windows asks you to restart, restart: setup carries on by itself after you sign in.
+3. It downloads Abraham into `~/abraham` inside Ubuntu and installs everything there. The first install can take a while.
+4. At **All set!**, press Enter to start Abraham. It opens in your browser.
+
+From then on, start it from the **Abraham** shortcut on your desktop or in the Start menu. Keep its
+window open while you use the app, and close it when you're done. Your songs are kept inside
+Ubuntu, in `~/abraham/library` (in File Explorer, open `\\wsl$\Ubuntu\home`). To update Abraham,
+run `setup_abraham.exe` again.
+
+Options, from a Command Prompt: `--cpu`, `--cuda` and `--no-models` work as in setup.sh below,
+`--distro NAME` uses another WSL distribution (by default the one named Ubuntu), `--branch NAME`
+installs another branch, and `--no-shortcuts` skips the shortcuts.
+
+### Windows without WSL
 
 1. Go to https://github.com/maarivera/abraham, click **Code**, then **Download ZIP**.
 2. Right-click the downloaded file, choose **Extract All**, and open the extracted folder.
@@ -229,11 +252,13 @@ The command line writes to `output/<model>/<song>/`; the app keeps its songs in 
 |---|---|
 | `setup.sh`, `setup.bat` | Install everything on macOS and Linux, or on Windows |
 | `run.sh`, `run.bat` | Start the app |
+| `setup_abraham.exe` | The Windows installer: sets up WSL and Ubuntu if needed, installs Abraham inside it and adds an Abraham shortcut |
+| `installer/` | The installer's source (Rust): `src/main.rs` is the Windows side, `wsl_setup.sh` runs inside Linux, `abraham.ico` is the shortcut icon, and `build.sh` builds `setup_abraham.exe` |
 | `package.sh` | Builds `dist/abraham.zip` to copy to another computer |
 | `pyproject.toml` | The Python packages the app needs |
 | `uv.lock` | The exact package versions, so every install matches |
 | `.python-version` | The Python version to use |
-| `.gitattributes` | Keeps the right line endings in the setup and run scripts |
+| `.gitattributes` | Keeps the right line endings in the setup and run scripts, and marks the installer and icon as binary |
 | `.gitignore` | Keeps songs, downloads, images and installed files out of git |
 | `THIRD_PARTY.md` | Lists the third-party files and their licences |
 | `README.md` | This guide |
