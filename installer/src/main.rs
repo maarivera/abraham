@@ -1,4 +1,5 @@
-//! setup_abraham.exe: installs Abraham on Windows by running it inside WSL.
+//! abraham_setup.exe: installs Abraham on Windows by running it inside WSL. setup_abraham.msi
+//! puts it in %LOCALAPPDATA%\Programs\Abraham, adds "Abraham Setup" to the Start menu, and runs it.
 //!
 //! 1. Installs WSL and Ubuntu if they're missing (Windows asks for admin permission, and may
 //!    need a restart; the installer then resumes by itself after sign-in).
@@ -7,7 +8,7 @@
 //!    it in the Windows browser.
 //!
 //! Options: --cpu, --cuda, --no-models (passed to setup.sh), --distro NAME, --branch NAME,
-//! --no-shortcuts.
+//! --no-shortcuts. --uninstall (run by the MSI) removes the launcher and shortcuts, not Abraham in Linux.
 
 use std::env;
 use std::fs;
@@ -27,7 +28,13 @@ struct Options {
     shortcuts: bool,
 }
 
+const RERUN: &str = "Run \"Abraham Setup\" from the Start menu again";
+
 fn main() {
+    if env::args().nth(1).as_deref() == Some("--uninstall") {
+        uninstall();
+        return;
+    }
     enable_colors();
     if let Err(e) = parse_args().and_then(|o| run(&o)) {
         eprintln!("\n\x1b[31mSetup stopped:\x1b[0m {e}");
@@ -47,7 +54,7 @@ fn parse_args() -> Result<Options, String> {
             "--no-shortcuts" => o.shortcuts = false,
             "-h" | "--help" | "/?" => {
                 println!(
-                    "setup_abraham.exe [options]\n\n\
+                    "abraham_setup.exe [options]\n\n\
                      Installs WSL and Ubuntu if needed, then Abraham inside Ubuntu.\n\n  \
                      --cpu            install the smaller CPU-only build\n  \
                      --cuda           install the NVIDIA build\n  \
@@ -96,7 +103,7 @@ fn run(o: &Options) -> Result<(), String> {
             resume_after_restart();
             return Err(format!(
                 "{distro} isn't ready yet. If Windows asked you to restart, restart now: \
-                 setup continues by itself after you sign in. Otherwise run setup_abraham.exe again."
+                 setup continues by itself after you sign in. Otherwise: {RERUN}."
             ));
         }
     }
@@ -124,7 +131,7 @@ fn run(o: &Options) -> Result<(), String> {
     args.extend(o.setup_args.iter().cloned());
     let status = wsl().args(&args).status().map_err(|e| format!("couldn't start WSL: {e}"))?;
     if !status.success() {
-        return Err("installing Abraham inside Linux failed; see the messages above. Run setup_abraham.exe again to retry.".into());
+        return Err(format!("installing Abraham inside Linux failed; see the messages above. {RERUN} to retry."));
     }
 
     // ------------------------------------------------------------ launcher and shortcuts
@@ -310,6 +317,22 @@ fn make_shortcuts(home: &Path, launcher: &Path) -> Result<(), String> {
     } else {
         Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
     }
+}
+
+/// Undo what setup added on the Windows side. Abraham itself, and your songs, stay inside Linux.
+fn uninstall() {
+    clear_resume();
+    if let Ok(home) = app_dir() {
+        let _ = fs::remove_dir_all(home);
+    }
+    let ps = "foreach ($dir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) { \
+              Remove-Item -LiteralPath (Join-Path $dir 'Abraham.lnk') -Force -ErrorAction SilentlyContinue }";
+    let _ = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ps])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 // ---------------------------------------------------------------- console
