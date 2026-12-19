@@ -6,6 +6,7 @@ vocals, drums, bass, guitar, piano and more, then mix, transpose and study them.
 - **Separate** songs (MP3, WAV, FLAC, M4A, OGG, ...) with Meta's [Demucs](https://github.com/facebookresearch/demucs) models, on your NVIDIA or Apple Silicon GPU when available.
 - **Practice** in a multitrack player with mute, solo, volume and per-track transpose, and see the song's key.
 - **Study** a track as sheet music or guitar tab in Standard E, Eb or D tuning: print it, save a PDF, or play it in a Guitar Pro style score and save a `.gp` file.
+- **Create** in Studio: record your voice, play instruments on a keyboard or drum pads, and mix it down.
 - **Save** YouTube audio as MP3 or WAV.
 
 Your songs stay on your computer.
@@ -167,6 +168,22 @@ It opens http://127.0.0.1:7860 in your browser.
   save or send to **Separate**. A playlist link downloads its first video; live streams aren't
   supported. YouTube's audio is about 128–160 kbps, so higher MP3 settings add size, not quality.
   Only download audio you have the right to use.
+- **Studio**: a multitrack recorder. **Add track** makes a **Voice / Audio** track (records your
+  microphone), an **Instrument** (grand piano, electric piano, organ, synth lead, synth bass, pad,
+  pluck, or a **Sampler** that plays a sound you load or record on every key, at its own pitch on C4),
+  **Drum pads** (16 built-in sounds; select a pad to load or record your own onto it), an imported
+  audio file (or drop one on the timeline), or a separated **track from My Songs** to play along with.
+  Select a track to play it in the panel below: click the keys or pads, use the computer keyboard
+  (piano: A–; with W E T Y U O P for sharps, Z/X change octave; pads: 1–4, Q–R, A–F, Z–V), or
+  **Connect MIDI** for a USB keyboard. Press **Record** (R, or Shift+R on drum pads) to record into the
+  selected track from the playhead, with an optional one-bar count-in and metronome (M). Drag clips to
+  move them, drag their edges to trim, Ctrl+D duplicates and Delete removes. Double-click an
+  instrument or drum clip (or an empty spot on its track) to open the **Editor**: click to add a
+  note, drag to move or lengthen it, right-click to delete, and **Quantize** to the snap grid. Click
+  the ruler to move the playhead, shift-drag it to mark a loop. Each track has mute, solo, volume and
+  pan; Ctrl+Z undoes. **Export** mixes everything to one file in the player's export format. Projects
+  are saved as you work, in `studio/`. The microphone and MIDI only work on a `localhost` address:
+  under WSL, open http://localhost:7860 rather than the WSL address if recording is refused.
 - **Settings**: pick a theme (Pip-Boy, Sakura, Golden Palace, Gold Leaf, Arcade, Sky, Neon and more). Saved in your browser.
 
 If YouTube downloads start failing, YouTube has probably changed something. Update yt-dlp with
@@ -209,7 +226,7 @@ The command line writes to `output/<model>/<song>/`; the app keeps its songs in 
 
 | File | What it does |
 |---|---|
-| `app.py` | The web server: song library, separation and download queues, and every API the page calls, including trimmed and transposed downloads |
+| `app.py` | The web server: song library, separation and download queues, Studio projects, and every API the page calls, including trimmed and transposed downloads |
 | `separator.py` | Audio work: runs Demucs, splits vocals and guitars by stereo position, detects the key, transposes stems and silences trimmed sections. Also the command line tool |
 | `study.py` | Sheet music: finds the notes and beats in a stem, then writes bars, rhythms and guitar frets for each tuning |
 | `youtube.py` | Downloads YouTube audio and saves it as MP3 or WAV |
@@ -218,8 +235,10 @@ The command line writes to `output/<model>/<song>/`; the app keeps its songs in 
 
 | File | What it does |
 |---|---|
-| `index.html` | The page layout: sidebar, My Songs, YouTube Audio, Study, Settings and the player |
+| `index.html` | The page layout: sidebar, My Songs, YouTube Audio, Study, Studio, Settings and the player |
 | `app.js` | The app's behaviour: library, multitrack player, trimming, transpose, YouTube, Study controls and themes |
+| `studio.js` | Studio: the multitrack timeline, recording, synth and sampler instruments, drum pads, the note editor and mixdown |
+| `studio.css` | Studio's layout and styling |
 | `guitarpro.js` | The live score in Study: playback controls and saving `.gp` files |
 | `sheet.js` | Draws the clean sheet used for Print and Save PDF, and builds the PDF |
 | `style.css` | Layout and styling for the whole app |

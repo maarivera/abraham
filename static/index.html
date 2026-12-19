@@ -11,6 +11,7 @@
   </script>
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/themes.css">
+  <link rel="stylesheet" href="/static/studio.css">
 </head>
 <body>
   <div class="app">
@@ -31,6 +32,10 @@
         <a class="nav-item" href="#/study">
           <svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h14v15H6a2 2 0 0 0-2 2z"/><path d="M4 20a2 2 0 0 0 2 2h14v-4"/><path d="M10 8v5"/><circle cx="8.5" cy="13" r="1.5"/><path d="M10 8l5-1v5"/><circle cx="13.5" cy="12" r="1.5"/></svg>
           Study
+        </a>
+        <a class="nav-item" href="#/studio">
+          <svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+          Studio
         </a>
         <a class="nav-item" href="#/settings">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>
@@ -157,6 +162,132 @@
             </article>
           </div>
         </div>
+      </section>
+
+      <!-- Studio: projects -->
+      <section id="studio-list-view" class="view hidden">
+        <header class="page-header">
+          <h1>Studio</h1>
+          <div class="header-actions">
+            <button class="btn primary" id="studio-new">
+              <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> New project
+            </button>
+          </div>
+        </header>
+        <div class="page-body">
+          <p class="hint">Record your voice, play instruments on the keyboard or drum pads, bring in your separated tracks, and mix it all down. Projects are kept on this computer.</p>
+          <div id="studio-projects" class="yt-list"></div>
+          <div id="studio-empty" class="empty hidden">
+            <div class="empty-icon"><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg></div>
+            <h2>Make your first project</h2>
+            <p>Add a voice track to sing over a beat, an instrument to play the keyboard, or drum pads to lay down a groove.</p>
+            <button class="btn primary" data-action="studio-new">New project</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Studio: editor -->
+      <section id="studio-view" class="view hidden">
+        <header class="studio-header">
+          <a class="icon-btn" href="#/studio" title="All projects">
+            <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+          </a>
+          <input id="st-name" class="st-name" type="text" spellcheck="false" aria-label="Project name">
+          <span id="st-saved" class="muted st-saved"></span>
+          <div class="header-actions">
+            <label class="st-field" title="Tempo in beats per minute">BPM <input id="st-bpm" type="number" min="40" max="240" step="1"></label>
+            <label class="st-field" title="What clips and notes snap to. Hold Alt while dragging to move freely.">Snap
+              <select id="st-snap">
+                <option value="4">Bar</option><option value="1">1/4</option><option value="0.5">1/8</option>
+                <option value="0.25" selected>1/16</option><option value="0">Off</option>
+              </select>
+            </label>
+            <button class="btn ghost" id="st-undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+            <button class="btn ghost" id="st-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
+            <button class="btn ghost" id="st-export" title="Mix every track down to one file, in the format chosen in the player">
+              <svg viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></svg> Export
+            </button>
+          </div>
+        </header>
+
+        <div class="st-main">
+          <div id="st-scroll" class="st-scroll">
+            <div id="st-grid" class="st-grid">
+              <div class="st-corner">
+                <button class="btn primary st-add" id="st-add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> Add track</button>
+                <div class="st-zoom">
+                  <button class="ms" id="st-zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+                  <button class="ms" id="st-zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+                </div>
+              </div>
+              <div id="st-ruler" class="st-ruler" title="Click to move the playhead; shift-drag to mark a loop"></div>
+              <div id="st-tracks" class="st-tracks"></div>
+              <div id="st-playhead" class="st-playhead"></div>
+            </div>
+            <div id="st-empty" class="st-empty hidden">
+              <p>Add a track to start: record your voice, play an instrument, or tap out a beat on the pads.</p>
+            </div>
+          </div>
+          <div id="st-add-menu" class="st-menu hidden" role="menu">
+            <button data-add="audio" role="menuitem"><span class="st-ticon" style="--c:#ff6b8b"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></span><span><b>Voice / Audio</b><small>Record a microphone</small></span></button>
+            <button data-add="instrument" role="menuitem"><span class="st-ticon" style="--c:#4ea8ff"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M8 4v10M16 4v10M12 14v6M8 14h1M15 14h1"/></svg></span><span><b>Instrument</b><small>Piano, synths, or a sampler, played on a keyboard</small></span></button>
+            <button data-add="drums" role="menuitem"><span class="st-ticon" style="--c:#ffb020"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span><span><b>Drum pads</b><small>16 pads, with your own samples if you like</small></span></button>
+            <button data-add="import" role="menuitem"><span class="st-ticon" style="--c:#a78bfa"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></span><span><b>Import audio file</b><small>Or drop one on the timeline</small></span></button>
+            <button data-add="song" role="menuitem"><span class="st-ticon" style="--c:#36e2b4"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span><span><b>Track from My Songs</b><small>A separated stem, to play along with</small></span></button>
+          </div>
+          <input id="st-file" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg,.opus,.aac,.aiff" hidden>
+
+          <div id="st-panel" class="st-panel hidden">
+            <div class="st-panel-bar">
+              <span id="st-panel-title" class="st-panel-title"></span>
+              <div id="st-panel-tabs" class="segmented st-tabs" role="tablist">
+                <button type="button" role="tab" data-tab="play" aria-checked="true">Play</button>
+                <button type="button" role="tab" data-tab="edit" aria-checked="false">Editor</button>
+              </div>
+              <div id="st-panel-tools" class="st-panel-tools"></div>
+              <button class="icon-btn st-panel-close" id="st-panel-close" title="Hide" aria-label="Hide panel"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+            </div>
+            <div id="st-play" class="st-play"></div>
+            <div id="st-edit" class="st-edit hidden">
+              <canvas id="st-roll" class="st-roll"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <footer class="transport st-transport">
+          <div class="transport-left">
+            <span id="st-pos" class="time st-pos">1.1.1</span>
+            <span id="st-time" class="time muted">0:00.0</span>
+          </div>
+          <div class="transport-center">
+            <div class="transport-buttons">
+              <button class="icon-btn" id="st-metro" title="Metronome (M)" aria-pressed="false">
+                <svg viewBox="0 0 24 24"><path d="M9 3h6l4 18H5z"/><path d="M12 15l5-9"/></svg>
+              </button>
+              <button class="icon-btn" id="st-countin" title="Count in a bar before recording" aria-pressed="true">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              </button>
+              <button class="icon-btn" id="st-start" title="Back to start (Home)">
+                <svg viewBox="0 0 24 24"><path d="M6 5v14M18 6l-9 6 9 6z"/></svg>
+              </button>
+              <button class="play-btn" id="st-play-btn" title="Play / stop (Space)">
+                <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                <svg class="i-pause" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>
+              </button>
+              <button class="rec-btn" id="st-rec" title="Record into the selected track (R)" aria-label="Record"><i></i></button>
+              <button class="icon-btn" id="st-loop" title="Loop the bars marked on the ruler (shift-drag the ruler to set them)" aria-pressed="false">
+                <svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="transport-right">
+            <span id="st-rec-status" class="st-rec-status"></span>
+            <div class="master" title="Master volume">
+              <svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+              <input id="st-master" class="range" type="range" min="0" max="100" value="80">
+            </div>
+          </div>
+        </footer>
       </section>
 
       <!-- Settings -->
@@ -302,6 +433,24 @@
     </div>
   </div>
 
+  <!-- Studio: pick a track from My Songs -->
+  <div id="st-song-modal" class="modal hidden">
+    <div class="modal-card">
+      <header>
+        <h2>Track from My Songs</h2>
+        <button class="icon-btn" data-action="close-st-song"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="study-form">
+        <label>Song <select id="st-song"></select></label>
+        <label>Track <select id="st-stem"></select></label>
+      </div>
+      <footer>
+        <button class="btn ghost" data-action="close-st-song">Cancel</button>
+        <button class="btn primary" id="st-song-add">Add track</button>
+      </footer>
+    </div>
+  </div>
+
   <div id="drop-overlay" class="drop-overlay hidden"><div>Drop songs to upload</div></div>
   <div id="toast" class="toast hidden"></div>
 
@@ -312,5 +461,6 @@
   <script src="/static/sheet.js"></script>
   <script src="/static/guitarpro.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/studio.js"></script>
 </body>
 </html>

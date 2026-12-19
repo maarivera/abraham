@@ -1,8 +1,9 @@
-"""Abraham server: song library, background separation queue, YouTube audio, sheet music and the web player."""
+"""Abraham server: song library, background separation queue, YouTube audio, sheet music, the web player and Studio."""
 
 import json
 import os
 import queue
+import re
 import shutil
 import socket
 import threading
@@ -28,6 +29,7 @@ from youtube import DEFAULT_QUALITY, QUALITIES, clean_error, download_audio, fil
 ROOT = Path(__file__).parent
 LIBRARY = ROOT / "library"
 DOWNLOADS = ROOT / "downloads"
+STUDIO = ROOT / "studio"
 STATIC = ROOT / "static"
 EXPORT_FORMATS = ("wav", 320, 256, 192, 128)  # lossless WAV, or MP3 bitrates in kbps
 AUDIO_EXTS = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wma", ".aiff", ".aif", ".mp4"}
@@ -523,6 +525,159 @@ def delete_download(download_id: str):
         downloads.pop(download_id, None)
     shutil.rmtree(download_dir(download_id), ignore_errors=True)
     return {"ok": True}
+
+
+# ---------- Studio: multitrack projects, each a folder with project.json and its audio files ----------
+
+STUDIO_FILE = re.compile(r"^[0-9a-f]{32}\.(wav|mp3|flac|m4a|aac|ogg|opus|aiff|aif|mp4|webm)$")
+STUDIO_MAX_JSON = 20 * 1024 * 1024
+studio_lock = threading.Lock()
+
+
+def project_dir(project_id: str) -> Path:
+    if not re.fullmatch(r"[0-9a-f]{12}", project_id):
+        raise HTTPException(404, "Project not found")
+    folder = STUDIO / project_id
+    if not (folder / "project.json").exists():
+        raise HTTPException(404, "Project not found")
+    return folder
+
+
+def read_project(project_id: str) -> dict:
+    return json.loads((project_dir(project_id) / "project.json").read_text())
+
+
+def write_project(project: dict) -> None:
+    folder = STUDIO / project["id"]
+    tmp = folder / f"{uuid.uuid4().hex}.json.tmp"
+    tmp.write_text(json.dumps(project))
+    tmp.replace(folder / "project.json")
+
+
+def project_files(project: dict) -> set[str]:
+    """Every audio file the project uses: clips, a sampler's sound and pad samples."""
+    used = set()
+    for track in project.get("tracks", []):
+        used.update(c["file"] for c in track.get("clips", []) if c.get("file"))
+        if (track.get("sample") or {}).get("file"):
+            used.add(track["sample"]["file"])
+        used.update(p["file"] for p in track.get("pads") or [] if p and p.get("file"))
+    return used
+
+
+def drop_unused_files(project: dict) -> None:
+    """Remove audio no version of the project uses any more (an undo history doesn't outlive the page)."""
+    used, cutoff = project_files(project), time.time() - 600  # a file just uploaded may not be saved yet
+    for path in (STUDIO / project["id"] / "files").glob("*"):
+        if path.name not in used and path.stat().st_mtime < cutoff:
+            path.unlink(missing_ok=True)
+
+
+class NewProject(BaseModel):
+    name: str = "Untitled project"
+
+
+class SongStem(BaseModel):
+    song_id: str
+    stem: str
+
+
+@app.get("/api/studio")
+def list_projects():
+    STUDIO.mkdir(exist_ok=True)
+    out = []
+    for meta in STUDIO.glob("*/project.json"):
+        try:
+            p = json.loads(meta.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        out.append({"id": p["id"], "name": p.get("name", ""), "bpm": p.get("bpm"), "tracks": len(p.get("tracks", [])),
+                    "created": p.get("created"), "updated": p.get("updated")})
+    return sorted(out, key=lambda p: p["updated"] or 0, reverse=True)
+
+
+@app.post("/api/studio")
+def create_project(req: NewProject):
+    project_id = uuid.uuid4().hex[:12]
+    (STUDIO / project_id / "files").mkdir(parents=True)
+    now = time.time()
+    project = {"id": project_id, "name": req.name.strip()[:120] or "Untitled project", "bpm": 120,
+               "created": now, "updated": now, "tracks": []}
+    write_project(project)
+    return project
+
+
+@app.get("/api/studio/{project_id}")
+def get_project(project_id: str):
+    with studio_lock:
+        project = read_project(project_id)
+        drop_unused_files(project)
+    return project
+
+
+@app.put("/api/studio/{project_id}")
+async def save_project(project_id: str, request: Request):
+    body = await request.body()
+    if len(body) > STUDIO_MAX_JSON:
+        raise HTTPException(413, "Project is too large")
+    try:
+        project = json.loads(body)
+    except json.JSONDecodeError:
+        raise HTTPException(400, "Bad project")
+    if not isinstance(project, dict) or not isinstance(project.get("tracks"), list):
+        raise HTTPException(400, "Bad project")
+    with studio_lock:
+        old = read_project(project_id)
+        project.update(id=project_id, created=old.get("created"), updated=time.time())
+        project["name"] = str(project.get("name") or "Untitled project")[:120]
+        write_project(project)
+    return {"updated": project["updated"]}
+
+
+@app.delete("/api/studio/{project_id}")
+def delete_project(project_id: str):
+    shutil.rmtree(project_dir(project_id), ignore_errors=True)
+    return {"ok": True}
+
+
+@app.post("/api/studio/{project_id}/files")
+async def upload_project_file(project_id: str, request: Request, ext: str = "wav"):
+    """Store a recording or an imported sound; the body is the file itself."""
+    ext = ext.lower().lstrip(".")
+    name = f"{uuid.uuid4().hex}.{ext}"
+    if not STUDIO_FILE.match(name):
+        raise HTTPException(400, "Unsupported file type")
+    folder = project_dir(project_id) / "files"
+    folder.mkdir(exist_ok=True)
+    tmp = folder / f"{name}.part"
+    with open(tmp, "wb") as out:
+        async for chunk in request.stream():
+            out.write(chunk)
+    tmp.replace(folder / name)
+    return {"file": name}
+
+
+@app.post("/api/studio/{project_id}/files/from-song")
+def copy_song_stem(project_id: str, req: SongStem):
+    """Bring a separated track from My Songs into the project."""
+    song = get_song(req.song_id)
+    if req.stem not in song["stems"]:
+        raise HTTPException(404, "Stem not found")
+    folder = project_dir(project_id) / "files"
+    folder.mkdir(exist_ok=True)
+    name = f"{uuid.uuid4().hex}.wav"
+    shutil.copyfile(stem_path(req.song_id, req.stem, 0), folder / name)
+    return {"file": name, "name": f"{song['title']} - {req.stem.replace("_", " ").title()}"}
+
+
+@app.get("/api/studio/{project_id}/files/{name}")
+def project_file(project_id: str, name: str):
+    if not STUDIO_FILE.match(name):
+        raise HTTPException(404, "File not found")
+    path = project_dir(project_id) / "files" / name
+    if not path.exists():
+        raise HTTPException(404, "File not found")
+    return FileResponse(path)
 
 
 @app.get("/")

@@ -284,7 +284,7 @@ $("#separate-modal").addEventListener("click", (e) => { if (e.target.id === "sep
 let dragDepth = 0;
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
 window.addEventListener("dragenter", (e) => {
-  if (!hasFiles(e) || !$("#modal").classList.contains("hidden")) return;
+  if (!hasFiles(e) || !$("#modal").classList.contains("hidden") || !$("#studio-view").classList.contains("hidden")) return;
   dragDepth++;
   $("#drop-overlay").classList.remove("hidden");
 });
@@ -296,7 +296,7 @@ window.addEventListener("drop", (e) => {
   e.preventDefault();
   dragDepth = 0;
   $("#drop-overlay").classList.add("hidden");
-  if (e.dataTransfer.files.length && $("#modal").classList.contains("hidden")) openModal(e.dataTransfer.files);
+  if (e.dataTransfer.files.length && $("#modal").classList.contains("hidden") && $("#studio-view").classList.contains("hidden")) openModal(e.dataTransfer.files);
 });
 
 /* =========================== Mixer =========================== */
@@ -1471,11 +1471,13 @@ function route() {
   if (m) {
     showView("#player-view", "#/");
     pauseGuitarPro();
+    window.studioRoute?.("");
     openPlayer(m[1]);
     return;
   }
   closePlayer();
   pauseGuitarPro();
+  if (window.studioRoute?.(location.hash)) return;
   const page = PAGES[location.hash];
   showView(page || "#library-view", page ? location.hash : "#/");
   if (page === "#youtube-view") refreshDownloads();
